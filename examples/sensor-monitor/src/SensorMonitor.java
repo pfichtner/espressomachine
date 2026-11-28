@@ -13,11 +13,10 @@ import com.github.pfichtner.espressomachine.api.Delay;
  */
 public class SensorMonitor {
 
-    // Primitives sourced from a method call, a field load and an array load
+    // Primitives sourced from a method call, a field load and a conditional
     // are spliced into printf below; each must survive the boxing-null
     // suppression that collectBoxedNulls performs for varargs elements.
     private static int lastSample;
-    private static final int[] levels = { 0, 128, 255 };
     private static int scaled(int value) { return value + value; }
 
     public static void main(String[] args) {
@@ -48,10 +47,11 @@ public class SensorMonitor {
             Serial.printf("Sensor:%d,V:%d,PWM:%d\r\n",
                     sensorValue, (int) voltage, pwmValue);
 
-            // Primitives from a method call, a field load and an array load
+            // Primitives from a method call, a field load and a conditional
             // also flow through printf's varargs splice.
+            int level = (sensorValue % 3 == 0) ? 0 : ((sensorValue % 3 == 1) ? 128 : 255);
             Serial.printf("c=%d,f=%d,a=%d\r\n",
-                    scaled(sensorValue), lastSample, levels[sensorValue % 3]);
+                    scaled(sensorValue), lastSample, level);
 
             // Delay between samples (1 second)
             Delay.delay(1000);
