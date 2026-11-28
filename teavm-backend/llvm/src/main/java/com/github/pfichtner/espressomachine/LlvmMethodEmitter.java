@@ -321,9 +321,13 @@ class LlvmMethodEmitter extends AbstractInstructionVisitor {
         return varargs.contains(canonIdx) && !hasStandaloneUse;
      }
 
-    // shortcut: inspects only object-instance operand forms, so a boxed varargs element
-    // passed as a standalone argument (a non-splice Invoke arg) would be mis-suppressed;
-    // no current example boxes-then-escapes, so the scan intentionally stays narrow.
+         // A boxed value that escapes as a real object keeps its null alive: the
+         // receiver/instance or value of a field op, the receiver or an object-typed
+         // argument of a call. The varargs splice (a PutElement into the spliced array)
+         // is not an object operand, so a boxed element whose only use is the splice is
+         // not a standalone one.
+         // shortcut: a boxed value returned (ExitInstruction) or array-loaded (GetElement)
+         // also escapes but is not scanned; no example does that, so the scan stays closed.
     private boolean hasStandaloneUse(int canonVar) {
         for (int bi = 0; bi < program.basicBlockCount(); bi++) {
             BasicBlock bb = program.basicBlockAt(bi);
@@ -331,10 +335,22 @@ class LlvmMethodEmitter extends AbstractInstructionVisitor {
             for (var insn : bb) {
                 Variable obj = objectOperandOf(insn);
                 if (obj != null && canon(obj.getIndex()) == canonVar) return true;
-            }
-        }
+                 // A boxed value can also escape as an object-typed argument of a
+                 // non-splice call, or as the value stored into an object-typed field;
+                 // primitive operands do not count (the primitive stands in for it).
+                if (insn instanceof InvokeInstruction i) {
+                    for (int a = 0; a < i.getArguments().size(); a++) {
+                        if (isObject(i.getMethod().parameterType(a))
+                                 && canon(i.getArguments().get(a).getIndex()) == canonVar) return true;
+                     }
+                 } else if (insn instanceof PutFieldInstruction p) {
+                    if (isObject(p.getFieldType())
+                             && canon(p.getValue().getIndex()) == canonVar) return true;
+                 }
+             }
+         }
         return false;
-    }
+     }
 
     // The object an instruction operates on, if any. The PutElement that splices a boxed
     // element into its varargs array is the null's only use, so it is not a standalone one.
@@ -344,6 +360,11 @@ class LlvmMethodEmitter extends AbstractInstructionVisitor {
         if (insn instanceof InvokeInstruction i) return i.getInstance();
         if (insn instanceof NullCheckInstruction n) return n.getValue();
         return null;
+    }
+
+    // An object-typed value type (reference or array), as opposed to a primitive.
+    private static boolean isObject(ValueType t) {
+        return t instanceof ValueType.Object || t instanceof ValueType.Array;
     }
 
     private void copyIntConstant(int receiver, int source) {
