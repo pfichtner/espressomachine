@@ -298,27 +298,28 @@ class LlvmMethodEmitter extends AbstractInstructionVisitor {
         // list (0.17 inlines the boxing stub, leaving boxedPrimitives empty).
         Set<Integer> varargs = new HashSet<>();
         varargElements.values().forEach(list ->
-            list.forEach(v -> varargs.add(canon(v.getIndex()))));
+            list.forEach(v -> varargs.add(v.getIndex())));    // raw spliced-element index
         if (varargs.isEmpty()) return;
 
         forEachInstruction(insn -> {
             if (!(insn instanceof NullConstantInstruction n)) return;
-            int canonIdx = canon(n.getReceiver().getIndex());
+            int rawIdx = n.getReceiver().getIndex();
+            int canonIdx = canon(rawIdx);
             // Suppress only when the boxed null is a spliced varargs element (its primitive
             // stands in for it) and has no standalone object use: a boxed value that also
             // escapes as a real object keeps its null.
-            if (isBoxedNull(varargs, canonIdx, hasStandaloneUse(canonIdx))) {
+            if (isBoxedNull(varargs, rawIdx, hasStandaloneUse(canonIdx))) {
                 boxedNulls.add(canonIdx);
              }
          });
      }
  
-     // A boxed varargs element is suppressed when its canonical index is in the
-     // spliced varargs set (Comment 4: an ordinary null collides only on raw index,
-     // never on the canonical varargs-element index) and has no standalone object use
-     // (Comment 5: a boxed value that also escapes as a real object keeps its null).
-    static boolean isBoxedNull(Set<Integer> varargs, int canonIdx, boolean hasStandaloneUse) {
-        return varargs.contains(canonIdx) && !hasStandaloneUse;
+      // A boxed varargs element is suppressed when its raw index is in the spliced
+      // varargs set (matched by the element's own instruction — an ordinary null may
+      // share the canonical slot with the element) and has no standalone object use
+      // (a boxed value that also escapes as a real object keeps its null).
+    static boolean isBoxedNull(Set<Integer> varargs, int rawIdx, boolean hasStandaloneUse) {
+        return varargs.contains(rawIdx) && !hasStandaloneUse;
      }
 
          // A boxed value that escapes as a real object keeps its null alive: the
