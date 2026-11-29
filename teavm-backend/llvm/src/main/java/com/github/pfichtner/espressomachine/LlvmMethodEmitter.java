@@ -112,6 +112,11 @@ class LlvmMethodEmitter extends AbstractInstructionVisitor {
     // (which 0.17.0 does); if TeaVM ever splits them, resolveBoxing must map the
     // null back to the primitive instead.
     private final Set<Integer> boxedNulls = new HashSet<>();
+    // Raw receiver indices of escaped boxed nulls (a spliced varargs element that
+    // also escapes as a real object): kept, but emitted under a fresh SSA name so it
+    // does not redefine the primitive's %vN, which the inlined null reuses.
+    private final Map<Integer, String> boxedNullNames = new HashMap<>();
+    private int boxedNullCounter = 0;
 
     // Counter for anonymous LLVM values (%tmp0, %tmp1, …) used inside branches.
     private int tmpCounter = 0;
@@ -308,8 +313,11 @@ class LlvmMethodEmitter extends AbstractInstructionVisitor {
             // Suppress only when the boxed null is a spliced varargs element (its primitive
             // stands in for it) and has no standalone object use: a boxed value that also
             // escapes as a real object keeps its null.
-            if (isBoxedNull(varargs, rawIdx, hasStandaloneUse(canonIdx))) {
+            boolean standalone = hasStandaloneUse(canonIdx);
+            if (isBoxedNull(varargs, rawIdx, standalone)) {
                 boxedNulls.add(canonIdx);
+             } else if (varargs.contains(rawIdx)) {
+               boxedNullNames.put(rawIdx, "%bn" + boxedNullCounter++);
              }
          });
      }
@@ -502,10 +510,13 @@ class LlvmMethodEmitter extends AbstractInstructionVisitor {
         // is dead and emitting it would redefine the same LLVM local.
         // canonical varargs-element index so every alias of the qualifying null is
         // suppressed, while an ordinary null whose raw index merely collides is not.
-        if (boxedNulls.contains(canon(insn.getReceiver().getIndex()))) {
+        int rawIdx = insn.getReceiver().getIndex();
+        if (boxedNulls.contains(canon(rawIdx))) {
             return;
         }
-        out.append("  ").append(v(insn.getReceiver())).append(" = inttoptr i32 0 to ptr\n");
+        // An escaped boxed null shares the primitive's %vN; emit under a fresh name.
+        String name = boxedNullNames.get(rawIdx);
+        out.append("   ").append(name != null ? name : v(insn.getReceiver())).append(" = inttoptr i32 0 to ptr\n");
     }
 
     @Override
