@@ -340,6 +340,13 @@ run_hex_test "sensor-monitor-hex" \
     "SensorMonitor" \
     "$APPROVED_DIR/sensor-monitor.hex"
 
+# Boxed-null suppression: an ordinary null emits a normal null pointer; a boxed
+# primitive whose null does not escape is spliced (no null line); one that also
+# escapes as an object is given its own %bn name, which the escape resolves to.
+run_ll_test "boxing-null" \
+     "examples/boxing-null/target/classes:$API_CLASSES" \
+     "BoxingNull"
+
 run_ll_test "pwm-fade" \
     "examples/pwm-fade/target/classes:$API_CLASSES" \
     "PwmFade"

@@ -58,6 +58,7 @@
         <module>analog-blink</module>
         <module>pwm-fade</module>
         <module>sensor-monitor</module>
+        <module>boxing-null</module>
         <module>random</module>
         <module>java-random</module>
         <module>java-math</module>

@@ -780,7 +780,8 @@ class LlvmMethodEmitter extends AbstractInstructionVisitor {
         }
         IntStream.range(0, insn.getArguments().size())
             .mapToObj(i -> llvmType(insn.getMethod().getDescriptor().parameterType(i))
-                          + " " + resolveVar(insn.getArguments().get(i)))
+                          + " " + resolveObjectArg(insn.getArguments().get(i),
+                                                    insn.getMethod().getDescriptor().parameterType(i)))
             .forEach(args::add);
         call.append(String.join(", ", args)).append(")");
         out.append(call).append("\n");
@@ -1063,6 +1064,20 @@ class LlvmMethodEmitter extends AbstractInstructionVisitor {
         return lit != null ? lit : v(v);
     }
 
+    // An escaped boxed null (a spliced varargs element that also escapes as a real
+    // object, see collectBoxedNulls / boxedNullNames) shares its variable with the
+    // primitive that the %d splice recovers; an object-typed use of that variable
+    // must reference the null's own %bn name, not the primitive slot. Primitive-typed
+    // uses (the splice itself) keep the primitive. No existing golden populates
+    // boxedNullNames, so this is a no-op for them.
+    // shortcut: object-typed call args only; an object-typed field store/return of an
+    // escaped boxed null is not intercepted, but no example does that.
+    private String resolveObjectArg(Variable v, ValueType paramType) {
+        if (isObject(paramType) && boxedNullNames.containsKey(v.getIndex())) {
+            return boxedNullNames.get(v.getIndex());
+        }
+        return resolveVar(v);
+    }
     private String v(Variable v) {
         return v(v.getIndex());
     }
