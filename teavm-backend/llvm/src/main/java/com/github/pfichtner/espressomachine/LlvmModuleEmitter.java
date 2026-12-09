@@ -136,9 +136,12 @@ class LlvmModuleEmitter {
             // If the pre-inlining program has RuntimeRandomBridge invokes that were
             // inlined away by the optimizer, use the pre-inlining program for emission.
             // The emitter intercepts the InvokeInstruction nodes and emits AVR intrinsics.
+            // Boxing invokes (Integer.valueOf etc.) need the same treatment: TeaVM
+            // 0.17.1 inlines the stubs (return null) and DCEs the primitive operands
+            // feeding varargs splices, leaving dangling null variables in post-opt IR.
             Program emitProg = prog;
             Program preInl = preInliningPrograms.get(key);
-            if (preInl != null && hasBridgeInvokes(preInl)) {
+            if (preInl != null && (hasBridgeInvokes(preInl) || hasBoxingInvokes(preInl))) {
                 emitProg = preInl;
             }
 
@@ -378,6 +381,25 @@ class LlvmModuleEmitter {
             for (Instruction insn : bb) {
                 if (insn instanceof InvokeInstruction inv
                         && BRIDGE_CLASSES.contains(inv.getMethod().getClassName())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Returns true if the program contains boxing invokes (Integer.valueOf
+     * etc.). Such programs must be emitted from the pre-inlining snapshot:
+     * the optimizer inlines the stubs and deletes the primitive operands.
+     */
+    static boolean hasBoxingInvokes(Program prog) {
+        for (int bi = 0; bi < prog.basicBlockCount(); bi++) {
+            BasicBlock bb = prog.basicBlockAt(bi);
+            if (bb == null) continue;
+            for (Instruction insn : bb) {
+                if (insn instanceof InvokeInstruction inv
+                        && LlvmMethodEmitter.isBoxingCall(inv)) {
                     return true;
                 }
             }

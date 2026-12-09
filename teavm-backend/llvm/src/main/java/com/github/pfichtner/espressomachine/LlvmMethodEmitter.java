@@ -117,6 +117,9 @@ class LlvmMethodEmitter extends AbstractInstructionVisitor {
     // does not redefine the primitive's %vN, which the inlined null reuses.
     private final Map<Integer, String> boxedNullNames = new HashMap<>();
     private int boxedNullCounter = 0;
+    // LLVM type per variable index, for typed identity emission of assigns
+    // in pre-inlining programs (float/ptr aliases cannot use `add i32`).
+    private final Map<Integer, String> varTypes = new HashMap<>();
 
     // Counter for anonymous LLVM values (%tmp0, %tmp1, …) used inside branches.
     private int tmpCounter = 0;
@@ -184,6 +187,7 @@ class LlvmMethodEmitter extends AbstractInstructionVisitor {
         collectVarargs();
         collectStackAllocas();
         collectBoxedNulls();
+        collectVariableTypes();
         emitFunctionHeader();
         IntStream.range(0, program.basicBlockCount()).forEach(i -> {
             BasicBlock bb = program.basicBlockAt(i);
@@ -376,6 +380,61 @@ class LlvmMethodEmitter extends AbstractInstructionVisitor {
         return t instanceof ValueType.Object || t instanceof ValueType.Array;
     }
 
+    private void collectVariableTypes() {
+        boolean isStatic = method.hasModifier(org.teavm.model.ElementModifier.STATIC);
+        int idx = isStatic ? 1 : 0;
+        if (!isStatic) varTypes.put(idx++, "ptr");
+        for (ValueType pt : method.getParameterTypes()) varTypes.put(idx++, llvmType(pt));
+        // Fixpoint: an assign may precede its assignee's definition in block
+        // order (loops), so repeat until no new variable types are learned.
+        boolean[] changed = {true};
+        while (changed[0]) {
+            changed[0] = false;
+            forEachInstruction(insn -> {
+                Variable r = receiverOf(insn);
+                if (r == null) return;
+                String t;
+                if (insn instanceof LongConstantInstruction) t = "i64";
+                else if (insn instanceof FloatConstantInstruction) t = "float";
+                else if (insn instanceof DoubleConstantInstruction) t = "double";
+                else if (insn instanceof StringConstantInstruction || insn instanceof NullConstantInstruction
+                        || insn instanceof NullCheckInstruction
+                        || insn instanceof ConstructInstruction || insn instanceof ConstructArrayInstruction) t = "ptr";
+                else if (insn instanceof BinaryInstruction b) t = llvmNumericType(b.getOperandType());
+                else if (insn instanceof NegateInstruction n) t = llvmNumericType(n.getOperandType());
+                else if (insn instanceof CastNumberInstruction c) t = llvmNumericType(c.getTargetType());
+                else if (insn instanceof CastIntegerInstruction c) t = integerSubtypeLLVM(c.getTargetType());
+                else if (insn instanceof GetElementInstruction) t = "i32";
+                else if (insn instanceof InvokeInstruction inv) t = llvmType(inv.getMethod().getReturnType());
+                else if (insn instanceof GetFieldInstruction g) t = llvmType(g.getFieldType());
+                else if (insn instanceof AssignInstruction a) t = varTypes.get(a.getAssignee().getIndex());
+                else return;
+                if (t != null && !t.equals(varTypes.put(r.getIndex(), t))) changed[0] = true;
+            });
+        }
+    }
+
+    private static Variable receiverOf(org.teavm.model.Instruction insn) {
+        if (insn instanceof IntegerConstantInstruction c) return c.getReceiver();
+        if (insn instanceof LongConstantInstruction c) return c.getReceiver();
+        if (insn instanceof FloatConstantInstruction c) return c.getReceiver();
+        if (insn instanceof DoubleConstantInstruction c) return c.getReceiver();
+        if (insn instanceof StringConstantInstruction c) return c.getReceiver();
+        if (insn instanceof NullConstantInstruction c) return c.getReceiver();
+        if (insn instanceof BinaryInstruction b) return b.getReceiver();
+        if (insn instanceof CastNumberInstruction c) return c.getReceiver();
+        if (insn instanceof InvokeInstruction inv) return inv.getReceiver();
+        if (insn instanceof GetFieldInstruction g) return g.getReceiver();
+        if (insn instanceof AssignInstruction a) return a.getReceiver();
+        if (insn instanceof ConstructInstruction c) return c.getReceiver();
+        if (insn instanceof ConstructArrayInstruction c) return c.getReceiver();
+        if (insn instanceof NullCheckInstruction c) return c.getReceiver();
+        if (insn instanceof NegateInstruction c) return c.getReceiver();
+        if (insn instanceof CastIntegerInstruction c) return c.getReceiver();
+        if (insn instanceof GetElementInstruction c) return c.getReceiver();
+        return null;
+    }
+
     private void copyIntConstant(int receiver, int source) {
         Integer c = intConstants.get(source);
         if (c != null) intConstants.put(receiver, c);
@@ -396,7 +455,7 @@ class LlvmMethodEmitter extends AbstractInstructionVisitor {
         return prim != null ? prim : value;
     }
 
-    private static boolean isBoxingCall(InvokeInstruction inv) {
+    static boolean isBoxingCall(InvokeInstruction inv) {
         if (!"valueOf".equals(inv.getMethod().getName())) return false;
         return switch (inv.getMethod().getClassName()) {
             case "java.lang.Integer", "java.lang.Character", "java.lang.Byte",
@@ -532,9 +591,22 @@ class LlvmMethodEmitter extends AbstractInstructionVisitor {
         if (ref != null) staticObjectRef.put(insn.getReceiver().getIndex(), ref);
         CompareInfo ci = compareVars.get(insn.getAssignee().getIndex());
         if (ci != null) compareVars.put(insn.getReceiver().getIndex(), ci);
-        // Emit a bitcast-style identity for the variable.
-        out.append("  ").append(v(insn.getReceiver()))
-           .append(" = add i32 0, ").append(resolveVar(insn.getAssignee())).append("\n");
+        emitIdentity(insn.getReceiver(), insn.getAssignee());
+    }
+
+    // Emit a typed identity copy (`add T 0, %src` / `bitcast ptr %src to ptr`).
+    // Pre-inlining programs contain float/ptr aliases that `add i32` rejects.
+    private void emitIdentity(Variable receiver, Variable source) {
+        String type = varTypes.getOrDefault(source.getIndex(), "i32");
+        varTypes.put(receiver.getIndex(), type);
+        out.append("  ").append(v(receiver)).append(" = ");
+        switch (type) {
+            case "float" -> out.append("fadd float 0.0, ").append(resolveVar(source));
+            case "double" -> out.append("fadd double 0.0, ").append(resolveVar(source));
+            case "ptr" -> out.append("bitcast ptr ").append(resolveVar(source)).append(" to ptr");
+            default -> out.append("add ").append(type).append(" 0, ").append(resolveVar(source));
+        }
+        out.append("\n");
     }
 
     @Override
@@ -672,6 +744,16 @@ class LlvmMethodEmitter extends AbstractInstructionVisitor {
         String calledClass  = insn.getMethod().getClassName();
         String calledMethod = insn.getMethod().getName();
 
+        // Boxing stubs (Integer.valueOf etc.) return null. When emitted from
+        // the pre-inlining snapshot the invoke is still present: define its
+        // receiver as null so escaping boxed values have a value; spliced
+        // varargs uses resolve to the primitive via boxedPrimitives.
+        if (isBoxingCall(insn) && insn.getReceiver() != null) {
+            out.append("  ").append(v(insn.getReceiver()))
+               .append(" = inttoptr i32 0 to ptr\n");
+            return;
+        }
+
         // Skip calls to JDK/internal classes — they are stubbed with return-0 by
         // the transformer and have no meaningful body on the embedded target.
         // This must come BEFORE the intrinsic check so that JDK class constructors
@@ -806,8 +888,7 @@ class LlvmMethodEmitter extends AbstractInstructionVisitor {
                 (k, v) -> { varLiteral.put(insn.getReceiver().getIndex(), v); return v; });
         staticObjectRef.computeIfPresent(insn.getValue().getIndex(),
                 (k, v) -> { staticObjectRef.put(insn.getReceiver().getIndex(), v); return v; });
-        out.append("  ").append(v(insn.getReceiver()))
-           .append(" = add i32 0, ").append(resolveVar(insn.getValue())).append("\n");
+        emitIdentity(insn.getReceiver(), insn.getValue());
     }
 
     @Override

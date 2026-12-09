@@ -32,20 +32,28 @@ define void @BoxingNull_main() {
 BB0:
   br label %BB1
 BB1:
-   %v1 = inttoptr i32 0 to ptr
-  call void @BoxingNull_use(ptr %v1)
-  %v4 = add i32 0, 7
-  %v5 = getelementptr i8, ptr addrspace(1) @espressomachine_string_1, i32 0
+   %v4 = inttoptr i32 0 to ptr
+  %v1 = bitcast ptr %v4 to ptr
+  %v9 = bitcast ptr %v1 to ptr
+  call void @BoxingNull_use(ptr %v9)
+  %v10 = add i32 0, 7
+  %v11 = inttoptr i32 0 to ptr
+  %v2 = bitcast ptr %v11 to ptr
+  %v12 = getelementptr i8, ptr addrspace(1) @espressomachine_string_1, i32 0
+  %v8 = bitcast ptr %v2 to ptr
   call void @__espressomachine_serial_print_str(ptr addrspace(1) @espressomachine_string_2)
   call void @__espressomachine_serial_print_int(i32 7)
   call void @__espressomachine_serial_print_str(ptr addrspace(1) @espressomachine_string_3)
-  %v8 = add i32 0, 9
-   %bn0 = inttoptr i32 0 to ptr
-  %v9 = getelementptr i8, ptr addrspace(1) @espressomachine_string_4, i32 0
+  %v15 = add i32 0, 9
+  %v16 = inttoptr i32 0 to ptr
+  %v3 = bitcast ptr %v16 to ptr
+  %v17 = getelementptr i8, ptr addrspace(1) @espressomachine_string_4, i32 0
+  %v22 = bitcast ptr %v3 to ptr
   call void @__espressomachine_serial_print_str(ptr addrspace(1) @espressomachine_string_5)
   call void @__espressomachine_serial_print_int(i32 9)
   call void @__espressomachine_serial_print_str(ptr addrspace(1) @espressomachine_string_3)
-  call void @BoxingNull_use(ptr %bn0)
+  %v24 = bitcast ptr %v3 to ptr
+  call void @BoxingNull_use(ptr %v24)
   ret void
 }
 
