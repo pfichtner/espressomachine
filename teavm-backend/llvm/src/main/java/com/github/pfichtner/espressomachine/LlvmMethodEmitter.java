@@ -380,6 +380,9 @@ class LlvmMethodEmitter extends AbstractInstructionVisitor {
         return t instanceof ValueType.Object || t instanceof ValueType.Array;
     }
 
+    // shortcut: types are hand-rolled, not TeaVM's TypeInferer/VariableCategoryProvider —
+    // it infers the optimizer-reused slot as an object and emits a type-mismatched
+    // `bitcast ptr` that llc-18 rejects (verified); TeaVM also has no generic receiver accessor.
     private void collectVariableTypes() {
         boolean isStatic = method.hasModifier(org.teavm.model.ElementModifier.STATIC);
         int idx = isStatic ? 1 : 0;
