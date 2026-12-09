@@ -27,19 +27,19 @@ BB1:
   store volatile i8 6, ptr inttoptr (i16 194 to ptr)
   ; unsupported: new java.util.Random (JDK class, not available on embedded)
   %v8 = inttoptr i32 0 to ptr
-  %v7 = add i32 0, %v8
-  %v1 = add i32 0, %v8
-  %v9 = add i32 0, %v1
+  %v7 = bitcast ptr %v8 to ptr
+  %v1 = bitcast ptr %v8 to ptr
+  %v9 = bitcast ptr %v1 to ptr
   %v10 = call i32 @__random_next_int()
   %v2 = add i32 0, %v10
-  %v11 = add i32 0, %v1
+  %v11 = bitcast ptr %v1 to ptr
   %v12 = add i32 0, 100
   %v13 = call i32 @__random_next_int_bound(i32 100)
   %v3 = add i32 0, %v13
-  %v14 = add i32 0, %v1
+  %v14 = bitcast ptr %v1 to ptr
   %_t0 = call i32 @__random_next_long_lo()
   %v15 = zext i32 %_t0 to i64
-  %v4 = add i32 0, %v15
+  %v4 = add i64 0, %v15
   %v16 = add i32 0, %v2
   call void @__espressomachine_serial_print_int(i32 %v16)
   call void @__espressomachine_serial_write(i32 13)
@@ -48,7 +48,7 @@ BB1:
   call void @__espressomachine_serial_print_int(i32 %v17)
   call void @__espressomachine_serial_write(i32 13)
   call void @__espressomachine_serial_write(i32 10)
-  %v18 = add i32 0, %v4
+  %v18 = add i64 0, %v4
   %v19 = trunc i64 %v18 to i32
   call void @__espressomachine_serial_print_int(i32 %v19)
   call void @__espressomachine_serial_write(i32 13)

@@ -49,16 +49,16 @@ BB1:
   %v19 = fadd double 0.0, 0x4000000000000000
   %v9 = fadd double 0.0, 0x4024000000000000
   %v20 = call double @pow(double %v19, double %v9)
-  %v3 = add i32 0, %v20
+  %v3 = fadd double 0.0, %v20
   %v21 = fadd double 0.0, 0x4022000000000000
   %v22 = call double @sqrt(double %v21)
-  %v5 = add i32 0, %v22
-  %v23 = add i32 0, %v3
+  %v5 = fadd double 0.0, %v22
+  %v23 = fadd double 0.0, %v3
   %v24 = fptosi double %v23 to i32
   call void @__espressomachine_serial_print_int(i32 %v24)
   call void @__espressomachine_serial_write(i32 13)
   call void @__espressomachine_serial_write(i32 10)
-  %v25 = add i32 0, %v5
+  %v25 = fadd double 0.0, %v5
   %v26 = fptosi double %v25 to i32
   call void @__espressomachine_serial_print_int(i32 %v26)
   call void @__espressomachine_serial_write(i32 13)
